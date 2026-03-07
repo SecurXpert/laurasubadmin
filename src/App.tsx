@@ -7,14 +7,14 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import Login from "./pages/Login";
 import DashboardLayout from "./components/DashboardLayout";
 import Dashboard from "./pages/Dashboard";
-import Courses from "./pages/Courses";
-import Attendance from "./pages/Attendance";
+import Questions from "./pages/Questions";
+
 import Quizzes from "./pages/Quizzes";
-import Classes from "./pages/Classes";
-import Exams from "./pages/Exams";
-import Interviews from "./pages/Interviews";
-import CalendarPage from "./pages/CalendarPage";
-import Chat from "./pages/Chat";
+import GuestQuiz from "./pages/GuestQuiz";  
+
+
+import Guest from "./pages/Guest";
+import GuestQuestions from "./pages/GuestQuestions";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -42,14 +42,14 @@ const App = () => (
               }
             >
               <Route path="dashboard" element={<Dashboard />} />
-              <Route path="courses" element={<Courses />} />
-              <Route path="attendance" element={<Attendance />} />
+              <Route path="Questions" element={<Questions />} />
+              
               <Route path="quizzes" element={<Quizzes />} />
-              <Route path="classes" element={<Classes />} />
-              <Route path="exams" element={<Exams />} />
-              <Route path="interviews" element={<Interviews />} />
-              <Route path="calendar" element={<CalendarPage />} />
-              <Route path="chat" element={<Chat />} />
+              <Route path="GuestQuiz" element={<GuestQuiz />} />
+              
+             
+              <Route path="Guest" element={<Guest />} />
+              <Route path="GuestQuestions" element={<GuestQuestions />} />
             </Route>
             <Route path="*" element={<NotFound />} />
           </Routes>

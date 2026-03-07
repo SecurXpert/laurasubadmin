@@ -34,14 +34,14 @@ const DashboardLayout = () => {
 
   const navItems = [
     { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { path: '/courses', label: 'Courses', icon: BookOpen },
-    { path: '/attendance', label: 'Attendance', icon: ClipboardCheck },
+    { path: '/Questions', label: 'Questions', icon: BookOpen },
+    
     { path: '/quizzes', label: 'Quizzes', icon: FileQuestion },
-    { path: '/classes', label: 'Classes', icon: Video },
-    { path: '/exams', label: 'Exams', icon: FileText },
-    { path: '/interviews', label: 'Interviews', icon: Users },
-    { path: '/calendar', label: 'Calendar', icon: Calendar },
-    { path: '/chat', label: 'Chat', icon: MessageSquare }
+    { path: '/GuestQuiz', label: 'Guest Quiz', icon: Video },
+    
+   
+    { path: '/Guest', label: 'Guest', icon: Calendar },
+    { path: '/GuestQuestions', label: 'Guest Questions', icon: MessageSquare }
   ];
 
   return (
@@ -57,7 +57,7 @@ const DashboardLayout = () => {
           {isSidebarOpen && (
             <div className="flex items-center gap-2">
               <GraduationCap className="w-8 h-8 text-primary" />
-              <span className="font-bold text-lg">Instructor</span>
+              <span className="font-bold text-lg">Sub_Admin</span>
             </div>
           )}
           <Button
