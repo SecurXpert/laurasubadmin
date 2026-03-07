@@ -17,6 +17,7 @@ import Guest from "./pages/Guest";
 import GuestQuestions from "./pages/GuestQuestions";
 import NotFound from "./pages/NotFound";
 
+
 const queryClient = new QueryClient();
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
