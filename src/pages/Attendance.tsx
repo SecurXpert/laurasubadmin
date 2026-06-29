@@ -1,252 +1,373 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate, useLocation } from "react-router-dom";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { CalendarDays, Users, Search, Download } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { X, CheckCircle2, Pencil, Trash2, Search, Eye, User, Calendar, Clock } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import api from "@/api/axiosInstance";
+import { toast } from "@/components/ui/use-toast";
 
 interface AttendanceRecord {
-  id: number;
-  guest_id: number;
-  check_in_time: string;
-  check_out_time: string;
-  name: string | null; // Allow name to be null
+  id?: number;
+  student_id: number;
+  student_name: string;
+  course_id: number;
+  date: string;
+  status: string;
+  check_in_time: string | null;
+  check_out_time: string | null;
   duration_hours: number;
 }
 
 const Attendance = () => {
-  const [searchTerm, setSearchTerm] = useState("");
+  const navigate = useNavigate();
+  const location = useLocation();
   const [attendanceData, setAttendanceData] = useState<AttendanceRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [students, setStudents] = useState<{ student_id: number; student_name: string }[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [searchTerm, setSearchTerm] = useState("");
+  const [courses, setCourses] = useState<any[]>([]);
+  
+  // Default dates: last 30 days to today
+  const [fromDate, setFromDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 30);
+    return d.toISOString().split("T")[0];
+  });
+  const [toDate, setToDate] = useState(() => {
+    return new Date().toISOString().split("T")[0];
+  });
+  const [courseId, setCourseId] = useState("");
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 6;
 
   useEffect(() => {
-    const fetchAttendanceData = async () => {
+    setCurrentPage(1);
+  }, [searchTerm]);
+
+  // ================= FETCH COURSES =================
+  useEffect(() => {
+    const fetchCourses = async () => {
       try {
-        const token = localStorage.getItem('access_token');
-        if (!token) {
-          throw new Error('No authentication token found. Please sign in.');
-        }
-
-        const response = await fetch('https://lauratek.in:8000/guest/attendance/sub_admin/view-attendance', {
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`,
-          },
-        });
-
-        if (!response.ok) {
-          if (response.status === 401) {
-            throw new Error('Unauthorized: Invalid or expired token');
-          }
-          throw new Error(`Failed to fetch attendance data: ${response.statusText}`);
-        }
-
-        const data: AttendanceRecord[] = await response.json();
-        // Log any records with missing name for debugging
-        data.forEach(record => {
-          if (!record.name) {
-            console.warn(`Record with ID ${record.id} has missing or null name`);
-          }
-        });
-        setAttendanceData(data);
+        const res = await api.get("/admin/courses");
+        let data = res.data;
+        if (!Array.isArray(data)) data = data.courses || data.data || [];
+        setCourses(data);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'An error occurred');
-        console.error("Error fetching attendance:", err);
-      } finally {
-        setIsLoading(false);
+        console.error("Failed to load courses", err);
       }
     };
-
-    fetchAttendanceData();
+    fetchCourses();
   }, []);
 
-  const filteredData = attendanceData.filter(record =>
-    // Check if name exists and is a string before applying toLowerCase
-    record.name && typeof record.name === 'string' 
-      ? record.name.toLowerCase().includes(searchTerm.toLowerCase())
-      : false // Exclude records with null/undefined name from search
-  );
+  // ================= FETCH =================
+  const fetchAttendance = async () => {
+    if (!courseId || !fromDate || !toDate) {
+      setLoading(false);
+      return;
+    }
+    
+    setLoading(true);
+    try {
+      const res = await api.get("/attendance/admin/view-attendance", {
+        params: {
+          course_id: courseId,
+          from_date: fromDate,
+          to_date: toDate
+        }
+      });
 
-  const getStatusColor = (duration: number) => {
-    if (duration === 0) return "bg-destructive/10 text-destructive";
-    return duration > 0 ? "bg-success/10 text-success" : "bg-warning/10 text-warning";
+      let data = res.data;
+      if (!Array.isArray(data)) data = data.data || data.items || [];
+      setAttendanceData(data);
+
+      const uniqueStudents = Array.from(
+        new Map(
+          data.map((item: AttendanceRecord) => [
+            item.student_id,
+            { student_id: item.student_id, student_name: item.student_name },
+          ])
+        ).values()
+      ).sort((a: any, b: any) => b.student_id - a.student_id);
+
+      setStudents(uniqueStudents);
+    } catch (err) {
+      console.error("Error fetching attendance:", err);
+      setAttendanceData([]);
+      setStudents([]);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleExportAttendance = () => {
-    const csvContent = [
-      ["Name", "Date", "Check-in Time", "Check-out Time", "Duration (hours)"],
-      ...filteredData.map(record => [
-        record.name || 'Unknown', // Fallback for null/undefined name
-        new Date(record.check_in_time).toLocaleDateString(),
-        new Date(record.check_in_time).toLocaleTimeString(),
-        new Date(record.check_out_time).toLocaleTimeString(),
-        record.duration_hours.toString()
-      ])
-    ].map(row => row.join(",")).join("\n");
+  useEffect(() => {
+    fetchAttendance();
+  }, [courseId, fromDate, toDate]);
 
-    const blob = new Blob([csvContent], { type: "text/csv" });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `attendance_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
+  //  SEARCH FILTER
+  const filteredStudents = students.filter((student) => {
+    const nameMatch = student.student_name ? student.student_name.toLowerCase().includes(searchTerm.toLowerCase()) : false;
+    const idMatch = student.student_id ? student.student_id.toString().includes(searchTerm) : false;
+    return nameMatch || idMatch;
+  });
+
+  // ================= DELETE =================
+  const handleDelete = async (id: number) => {
+    if (!window.confirm("Are you sure you want to delete?")) return;
+
+    try {
+      await api.delete(`/attendance/admin/delete/${id}`);
+
+      await fetchAttendance();
+
+      toast({
+        title: "Deleted",
+        description: "Attendance removed successfully",
+        className: "bg-red-500 text-white",
+        duration: 2000,
+      });
+
+    } catch (err) {
+      console.error("Delete error:", err);
+      toast({
+        title: "Error",
+        description: "Failed to delete attendance",
+        variant: "destructive",
+      });
+    }
   };
-
-  // Calculate statistics
-  const totalRecords = filteredData.length;
-  const presentCount = filteredData.filter(r => r.duration_hours > 0).length;
-  const absentCount = filteredData.filter(r => r.duration_hours === 0).length;
-  const totalDuration = filteredData.reduce((sum, r) => sum + r.duration_hours, 0);
-  const averageDuration = totalRecords > 0 ? Math.round(totalDuration / totalRecords) : 0;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">Attendance Management</h1>
-        <p className="text-muted-foreground">Track and manage guest attendance</p>
-      </div>
+    <div className="w-full max-w-7xl mx-auto overflow-x-hidden pb-12 relative">
 
-      {isLoading && <div>Loading...</div>}
-      {error && (
-        <div className="text-destructive">
-          {error}
-          {error.includes('token') && (
-            <p>
-              <a href="/login" className="underline">Click here to sign in</a>
-            </p>
-          )}
+      <div className="space-y-6">
+
+        {/* RESPONSIVE HEADER CONTAINER */}
+        <div className="flex flex-wrap items-center justify-between gap-4 w-full">
+          {/* LEFT TITLE */}
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#1a1744] tracking-tight">
+              Student Attendance
+            </h1>
+            <h3 className="text-md sm:text-md text-[#4B5563] mt-1 font-medium">Track and manage student attendance records efficiently</h3>
+          </div>
+
+          {/* RIGHT SIDE (BUTTON) */}
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => navigate("/dashboard/attendance/add")}
+              className="flex items-center gap-2 px-5 py-2.5 
+               rounded-full border border-transparent
+               bg-gradient-to-r from-[#615FFF] to-[#AD46FF] 
+               text-white 
+               hover:from-[#514EF0] hover:to-[#9333EA]
+               transition shadow-sm"
+            >
+              <span className="text-lg leading-none">+</span>
+              Add Attendance
+            </button>
+          </div>
         </div>
-      )}
 
-      {/* Statistics Cards */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Records</CardTitle>
-            <Users className="w-4 h-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{totalRecords}</div>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Present</CardTitle>
-            <div className="w-3 h-3 rounded-full bg-success"></div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-success">{presentCount}</div>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Absent</CardTitle>
-            <div className="w-3 h-3 rounded-full bg-destructive"></div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-destructive">{absentCount}</div>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Avg Duration</CardTitle>
-            <CalendarDays className="w-4 h-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{averageDuration} hrs</div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Actions */}
-      <div className="flex flex-col sm:flex-row gap-4">
-        <div className="flex-1 relative">
-          <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search by guest name..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
-          />
+        {/* FILTERS CONTAINER */}
+        <div className="flex flex-col sm:flex-row gap-4 w-full bg-white border border-gray-200 rounded-2xl shadow-sm px-4 py-4 mb-4 items-end">
+          <div className="flex flex-col gap-1.5 w-full sm:w-1/3">
+            <label className="text-sm font-semibold text-gray-700">Course</label>
+            <select
+              value={courseId}
+              onChange={(e) => setCourseId(e.target.value)}
+              className="px-3 py-2.5 border border-gray-200 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-[#615FFF] text-sm w-full bg-white"
+            >
+              <option value="">Select Course...</option>
+              {courses.map((c: any) => (
+                <option key={c.id || c.course_id} value={c.id || c.course_id}>
+                  {c.name || c.title || `Course ${c.id || c.course_id}`}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5 w-full sm:w-1/3">
+            <label className="text-sm font-semibold text-gray-700">From Date</label>
+            <input
+              type="date"
+              value={fromDate}
+              max={new Date().toISOString().split("T")[0]}
+              onChange={(e) => {
+                const today = new Date().toISOString().split("T")[0];
+                const val = e.target.value > today ? today : e.target.value;
+                setFromDate(val);
+              }}
+              className="px-3 py-2.5 border border-gray-200 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-[#615FFF] text-sm w-full bg-white"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5 w-full sm:w-1/3">
+            <label className="text-sm font-semibold text-gray-700">To Date</label>
+            <input
+              type="date"
+              value={toDate}
+              max={new Date().toISOString().split("T")[0]}
+              onChange={(e) => {
+                const today = new Date().toISOString().split("T")[0];
+                const val = e.target.value > today ? today : e.target.value;
+                setToDate(val);
+              }}
+              className="px-3 py-2.5 border border-gray-200 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-[#615FFF] text-sm w-full bg-white"
+            />
+          </div>
         </div>
-        <Button onClick={handleExportAttendance} variant="outline" className="flex items-center kiedy gap-2">
-          <Download className="w-4 h-4" />
-          Export CSV
-        </Button>
+
+        {/* SEARCH BAR CONTAINER */}
+        <div className="w-full bg-white border border-gray-200 rounded-2xl shadow-sm px-4 py-3">
+          <div className="relative w-full">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-[18px] h-[18px]" />
+            <input
+              placeholder="Search by ID or Name..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-4 h-11 bg-[#F8FAFC] border border-gray-200 rounded-lg text-[14px] focus:ring-1 focus:ring-[#6366F1] outline-none"
+            />
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+            {[...Array(6)].map((_, i) => (
+              <Skeleton key={i} className="h-[90px] w-full rounded-xl" />
+            ))}
+          </div>
+        ) : filteredStudents.length === 0 ? (
+          <div className="text-center py-12 text-gray-500">
+            {!courseId ? "Please select a course to view attendance." : "No attendance records found for this criteria."}
+          </div>
+        ) : (
+          <div className="w-full">
+            {/* Grid (2 per row) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+              {filteredStudents.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map((student, index) => (
+                <div
+                  key={student.student_id}
+                  className="flex flex-wrap items-center justify-between p-4 rounded-xl border border-gray-100 hover:shadow-md transition bg-white gap-4"
+                >
+                  {/* LEFT */}
+                  <div className="flex flex-wrap items-center gap-4">
+                    {/* Avatar with dynamic color */}
+                    <div
+                      className="w-11 h-11 rounded-full flex items-center justify-center 
+             text-white font-semibold flex-shrink-0
+             bg-gradient-to-r from-[#615FFF] to-[#AD46FF]"
+                    >
+                      {student.student_name?.charAt(0)?.toUpperCase()}
+                    </div>
+
+                    {/* Name + ID */}
+                    <div>
+                      <p
+                        className="font-bold text-[#101828]"
+                        style={{
+                          fontFamily: "Inter",
+                          fontSize: "25px",
+                          lineHeight: "45.3px",
+                          letterSpacing: "-0.74px",
+                        }}
+                      >
+                        {student.student_name}
+                      </p>
+                      <p
+                        className="text-gray-500"
+                        style={{
+                          fontFamily: "Inter",
+                          fontWeight: 400,
+                          fontSize: "20px",
+                          lineHeight: "33.55px",
+                          letterSpacing: "-0.25px",
+                        }}
+                      >
+                        Student id: {student.student_id}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* RIGHT BUTTON (FILLED) */}
+                  <button
+                    onClick={() => navigate(`/dashboard/attendance/details/${student.student_id}?course_id=${courseId}&from_date=${fromDate}&to_date=${toDate}`)}
+                    className="flex items-center justify-center gap-2 
+             text-white 
+             bg-gradient-to-r from-[#615FFF] to-[#AD46FF]
+             hover:from-[#514EF0] hover:to-[#9333EA]
+             transition shadow-sm"
+                    style={{
+                      width: "234px",
+                      height: "49px",
+                      borderRadius: "13.49px",
+                    }}
+                  >
+                    <Eye className="w-5 h-5" />
+                    View Details
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* ================= PAGINATION ================= */}
+            {filteredStudents.length > 0 && (
+              <div className="flex flex-col sm:flex-row items-center justify-start py-5 mt-4 border-t border-gray-100 gap-6 w-full">
+                <div className="text-[13px] font-medium text-[#6B7280]">
+                  Showing {filteredStudents.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0}-{Math.min(currentPage * itemsPerPage, filteredStudents.length)} of {filteredStudents.length}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={currentPage === 1}
+                    className="px-4 py-1.5 rounded-full border border-gray-200 text-[#374151] text-[13px] font-semibold hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-white h-[34px] flex items-center justify-center"
+                  >
+                    Previous
+                  </button>
+
+                  {Array.from({ length: Math.ceil(filteredStudents.length / itemsPerPage) }).map((_, i) => {
+                    const pageNumber = i + 1;
+                    if (
+                      pageNumber === 1 ||
+                      pageNumber === Math.ceil(filteredStudents.length / itemsPerPage) ||
+                      (pageNumber >= currentPage - 1 && pageNumber <= currentPage + 1)
+                    ) {
+                      return (
+                        <button
+                          key={pageNumber}
+                          onClick={() => setCurrentPage(pageNumber)}
+                          className={`w-[34px] h-[34px] flex items-center justify-center rounded-full text-[13px] font-bold transition-all ${currentPage === pageNumber
+                            ? "bg-[#6366F1] text-white shadow-[0_4px_10px_rgba(99,102,241,0.3)] border border-transparent"
+                            : "bg-white text-[#374151] border border-gray-200 hover:bg-gray-50 hover:border-gray-300"
+                            }`}
+                        >
+                          {pageNumber}
+                        </button>
+                      );
+                    }
+
+                    if (pageNumber === currentPage - 2 || pageNumber === currentPage + 2) {
+                      return <span key={pageNumber} className="text-gray-400 font-bold px-1">...</span>;
+                    }
+
+                    return null;
+                  })}
+
+                  <button
+                    onClick={() => setCurrentPage((p) => Math.min(Math.ceil(filteredStudents.length / itemsPerPage), p + 1))}
+                    disabled={currentPage === Math.ceil(filteredStudents.length / itemsPerPage) || filteredStudents.length === 0}
+                    className="px-4 py-1.5 rounded-full border border-gray-200 text-[#374151] text-[13px] font-semibold hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-white h-[34px] flex items-center justify-center"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
-
-      {/* Attendance Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <CalendarDays className="w-5 h-5" />
-            Attendance Records ({filteredData.length})
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Guest Name</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>Check-in Time</TableHead>
-                <TableHead>Check-out Time</TableHead>
-                <TableHead>Duration</TableHead>
-              </TableRow>
-            </TableHeader>
-           <TableBody>
-  {filteredData.map((record) => {
-    // Initialize variables for date and time
-    let dateIST = 'N/A';
-    let checkInIST = 'N/A';
-    let checkOutIST = 'N/A';
-
-    // Parse check-in time if it exists
-    if (record.check_in_time) {
-      const checkInDate = new Date(record.check_in_time + 'Z');
-      dateIST = checkInDate.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
-      checkInIST = checkInDate.toLocaleTimeString('en-IN', {
-        timeZone: 'Asia/Kolkata',
-        hour12: true,
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      });
-    }
-
-    // Parse check-out time if it exists
-    if (record.check_out_time) {
-      const checkOutDate = new Date(record.check_out_time + 'Z');
-      checkOutIST = checkOutDate.toLocaleTimeString('en-IN', {
-        timeZone: 'Asia/Kolkata',
-        hour12: true,
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      });
-    }
-
-    // Return the TableRow component
-    return (
-      <TableRow key={record.id}>
-        <TableCell className="font-medium">{record.name || 'Unknown'}</TableCell>
-        <TableCell>{dateIST}</TableCell>
-        <TableCell>{checkInIST}</TableCell>
-        <TableCell>{checkOutIST}</TableCell>
-        <TableCell>{record.duration_hours} hrs</TableCell>
-      </TableRow>
-    );
-  })}
-</TableBody>
-          </Table>
-        </CardContent>
-      </Card>
     </div>
   );
 };

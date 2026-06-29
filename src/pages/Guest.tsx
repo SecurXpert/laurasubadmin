@@ -11,10 +11,12 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AlertCircle, Award, Users, List, Clock, CalendarCheck } from "lucide-react";
+import { AlertCircle, Award, Users, List, Clock, CalendarCheck, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Target } from "lucide-react";
+import { Trophy } from "lucide-react";
 
-const API_BASE_URL = "http://192.168.0.143:10000";
+const API_BASE_URL = "https://lauratek.in:8000";
 
 // ── Interface for quiz results ──
 interface QuizResult {
@@ -38,8 +40,10 @@ interface QuizItem {
 
 // ── Interface for attendance records ──
 interface AttendanceRecord {
-  id: number;
+  id?: number;
   guest_id: number;
+  date: string;
+  status: string;
   check_in_time: string | null;
   check_out_time: string | null;
   name: string;
@@ -49,6 +53,11 @@ interface AttendanceRecord {
 export default function Guest() {
   // ── Active tab state ──
   const [activeTab, setActiveTab] = useState<"attendance" | "results" | "quizzes">("attendance");
+
+  // ── Date Filters for Attendance ──
+  const today = new Date().toISOString().split("T")[0];
+  const [fromDate, setFromDate] = useState<string>(today);
+  const [toDate, setToDate] = useState<string>(today);
 
   // ── Attendance states ──
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
@@ -64,6 +73,16 @@ export default function Guest() {
   const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
   const [quizzesLoading, setQuizzesLoading] = useState(true);
   const [quizzesError, setQuizzesError] = useState<string | null>(null);
+
+  // ── Pagination & Search states ──
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
+  const [searchTerm, setSearchTerm] = useState("");
+
+  // Reset page on tab or search change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeTab, searchTerm]);
 
   const token = localStorage.getItem("access_token") || localStorage.getItem("token");
 
@@ -82,6 +101,10 @@ export default function Guest() {
       const response = await axios.get<AttendanceRecord[]>(
         `${API_BASE_URL}/guest/attendance/sub_admin/view-attendance`,
         {
+          params: {
+            from_date: fromDate,
+            to_date: toDate
+          },
           headers: { Authorization: `Bearer ${token}` },
         }
       );
@@ -162,10 +185,16 @@ export default function Guest() {
 
   // Auto-fetch ALL data on mount (so switching tabs is instant)
   useEffect(() => {
-    fetchAttendance();
     fetchResults();
     fetchQuizzes();
   }, []);
+
+  // Auto-fetch attendance when dates change
+  useEffect(() => {
+    if (fromDate && toDate) {
+      fetchAttendance();
+    }
+  }, [fromDate, toDate]);
 
   const getBadgeVariant = (badge: string) => {
     switch (badge.toLowerCase()) {
@@ -208,229 +237,372 @@ export default function Guest() {
     });
   };
 
+  const filteredAttendance = attendance.filter((r) =>
+    r.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    r.status?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    r.date?.includes(searchTerm)
+  );
+
+  const filteredResults = results.filter((r) =>
+    r.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    r.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    r.badge?.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const filteredQuizzes = quizzes.filter((q) =>
+    q.quiz_title?.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
   return (
-    <div className="min-h-screen bg-gray-50 p-6 space-y-8">
-      {/* Top Navigation Buttons */}
-      <div className="max-w-5xl mx-auto flex flex-wrap gap-4 justify-center md:justify-start">
-        <Button
-          variant={activeTab === "attendance" ? "default" : "outline"}
-          className={activeTab === "attendance" ? "bg-emerald-600 hover:bg-emerald-700" : ""}
-          onClick={() => setActiveTab("attendance")}
-        >
-          <CalendarCheck className="mr-2 h-5 w-5" />
-          View Attendance
-        </Button>
+    <div className="w-full space-y-6">
 
-        <Button
-          variant={activeTab === "results" ? "default" : "outline"}
-          className={activeTab === "results" ? "bg-blue-600 hover:bg-blue-700" : ""}
-          onClick={() => setActiveTab("results")}
-        >
-          <Users className="mr-2 h-5 w-5" />
-          Guest Results
-        </Button>
-
-        <Button
-          variant={activeTab === "quizzes" ? "default" : "outline"}
-          className={activeTab === "quizzes" ? "bg-indigo-600 hover:bg-indigo-700" : ""}
-          onClick={() => setActiveTab("quizzes")}
-        >
-          <List className="mr-2 h-5 w-5" />
-          Quiz Listing
-        </Button>
+      {/* HEADER */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-3xl sm:text-4xl font-semibold text-gray-900">Guest Management</h1>
+          <p className="text-md text-gray-600 mt-1">Manage guest attendance, quizzes, and results</p>
+        </div>
+        <div className="relative w-full sm:w-80">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+          <input
+            type="text"
+            placeholder="Search current tab..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-[#7c3aed] text-sm"
+          />
+        </div>
       </div>
 
-      {/* Main Content - only one section visible at a time */}
-      <Card className="max-w-5xl mx-auto shadow-lg">
-        {/* ── ATTENDANCE SECTION ── */}
+      {/* 🔹 Tabs */}
+      <div className="w-full mb-6">
+        <div className="flex items-center gap-8 text-sm border-b border-gray-200 px-4 md:px-6 pt-4">
+
+          {[
+            { key: "attendance", label: "Attendance", icon: CalendarCheck },
+            { key: "results", label: "Results", icon: Trophy },
+            { key: "quizzes", label: "Quiz Listing", icon: Target },
+          ].map((tab) => {
+            const Icon = tab.icon;
+
+            return (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={`relative flex items-center gap-2 pb-3 transition ${activeTab === tab.key
+                  ? "text-[#7c3aed] font-semibold"
+                  : "text-gray-500 hover:text-gray-700"
+                  }`}
+              >
+                <Icon className="h-4 w-4" />
+                {tab.label}
+
+                {activeTab === tab.key && (
+                  <span className="absolute bottom-0 left-0 w-full h-[2px] bg-[#7c3aed] rounded-full"></span>
+                )}
+              </button>
+            );
+          })}
+
+        </div>
+      </div>
+
+      {/* 🔹 CONTENT */}
+      <div className="w-full">
+
+        {/* ================= Attendance ================= */}
         {activeTab === "attendance" && (
-          <>
-            <CardHeader>
-              <CardTitle className="text-2xl flex items-center gap-2">
-                <CalendarCheck className="h-7 w-7 text-emerald-600" />
-                Guest Attendance Records
-              </CardTitle>
-              <CardDescription>
-                Check-in / check-out times and stay duration
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {attendanceLoading ? (
-                renderSkeleton()
-              ) : attendanceError ? (
-                <div className="bg-red-50 border border-red-200 rounded-lg p-6 text-center">
-                  <AlertCircle className="h-10 w-10 text-red-500 mx-auto mb-3" />
-                  <p className="text-red-700 font-medium">{attendanceError}</p>
-                </div>
-              ) : attendance.length === 0 ? (
-                <div className="text-center py-12 text-gray-500">
-                  No attendance records found.
-                </div>
-              ) : (
-                <div className="rounded-md border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Guest</TableHead>
-                        <TableHead>Check-in Time</TableHead>
-                        <TableHead>Check-out Time</TableHead>
-                        <TableHead className="text-center">Duration (hours)</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {attendance.map((record) => (
-                        <TableRow key={record.id} className="hover:bg-gray-50">
-                          <TableCell className="font-medium">{record.name}</TableCell>
-                          <TableCell>{formatDateTime(record.check_in_time)}</TableCell>
-                          <TableCell>{formatDateTime(record.check_out_time)}</TableCell>
-                          <TableCell className="text-center font-medium">
-                            {record.duration_hours.toFixed(2)}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-            </CardContent>
-          </>
-        )}
+          <div className="mt-4">
+            
+            {/* Date Filters */}
+            <div className="flex flex-col sm:flex-row gap-4 mb-6 items-end bg-white p-4 rounded-[14px] border border-gray-100 shadow-sm">
+              <div className="flex flex-col gap-1.5 w-full sm:w-auto">
+                <label className="text-sm font-semibold text-gray-700">From Date</label>
+                <input
+                  type="date"
+                  value={fromDate}
+                  max={today}
+                  onChange={(e) => {
+                    if (e.target.value <= today) setFromDate(e.target.value);
+                  }}
+                  className="px-3 py-2 border border-gray-200 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-[#7c3aed] focus:border-[#7c3aed] text-sm text-gray-700 w-full sm:w-[160px]"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5 w-full sm:w-auto">
+                <label className="text-sm font-semibold text-gray-700">To Date</label>
+                <input
+                  type="date"
+                  value={toDate}
+                  max={today}
+                  onChange={(e) => {
+                    if (e.target.value <= today) setToDate(e.target.value);
+                  }}
+                  className="px-3 py-2 border border-gray-200 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-[#7c3aed] focus:border-[#7c3aed] text-sm text-gray-700 w-full sm:w-[160px]"
+                />
+              </div>
+            </div>
 
-        {/* ── QUIZ LISTING SECTION ── */}
-        {activeTab === "quizzes" && (
-          <>
-            <CardHeader>
-              <CardTitle className="text-2xl flex items-center gap-2">
-                <List className="h-7 w-7 text-indigo-600" />
-                Available Quizzes
-              </CardTitle>
-              <CardDescription>
-                List of all quizzes created in the platform
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {quizzesLoading ? (
-                renderSkeleton()
-              ) : quizzesError ? (
-                <div className="bg-red-50 border border-red-200 rounded-lg p-6 text-center">
-                  <AlertCircle className="h-10 w-10 text-red-500 mx-auto mb-3" />
-                  <p className="text-red-700 font-medium">{quizzesError}</p>
-                </div>
-              ) : quizzes.length === 0 ? (
-                <div className="text-center py-12 text-gray-500">
-                  No quizzes found in the system.
-                </div>
-              ) : (
-                <div className="rounded-md border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Quiz Title</TableHead>
-                        <TableHead className="text-center">Questions</TableHead>
-                        <TableHead>Created At</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {quizzes.map((quiz, index) => (
-                        <TableRow key={index} className="hover:bg-gray-50">
-                          <TableCell className="font-medium capitalize">
-                            {quiz.quiz_title}
-                          </TableCell>
-                          <TableCell className="text-center">
-                            {quiz.no_of_questions}
-                          </TableCell>
-                          <TableCell>
-                            {new Date(quiz.created_at).toLocaleString("en-IN", {
-                              dateStyle: "medium",
-                              timeStyle: "short",
-                            })}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-            </CardContent>
-          </>
-        )}
+            {attendanceError && (
+              <div className="mb-4 p-4 text-sm text-red-600 bg-red-50 border border-red-100 rounded-xl font-medium">
+                {attendanceError}
+              </div>
+            )}
 
-        {/* ── GUEST RESULTS SECTION ── */}
-        {activeTab === "results" && (
-          <>
-            <CardHeader>
-              <CardTitle className="text-2xl flex items-center gap-2">
-                <Users className="h-7 w-7 text-blue-600" />
-                Guest Quiz Results
-              </CardTitle>
-              <CardDescription>
-                View performance of all guests who attempted quizzes
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {resultsLoading ? (
-                renderSkeleton()
-              ) : resultsError ? (
-                <div className="bg-red-50 border border-red-200 rounded-lg p-6 text-center">
-                  <AlertCircle className="h-10 w-10 text-red-500 mx-auto mb-3" />
-                  <p className="text-red-700 font-medium">{resultsError}</p>
-                </div>
-              ) : results.length === 0 ? (
-                <div className="text-center py-12 text-gray-500">
-                  No quiz results found yet.
-                </div>
-              ) : (
-                <div className="rounded-md border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Guest</TableHead>
-                        <TableHead>Quiz</TableHead>
-                        <TableHead className="text-center">Score</TableHead>
-                        <TableHead className="text-center">Questions</TableHead>
-                        <TableHead className="text-center">Time</TableHead>
-                        <TableHead className="text-center">Badge</TableHead>
-                        <TableHead>Submitted</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {results.map((result) => (
-                        <TableRow key={result.id} className="hover:bg-gray-50">
-                          <TableCell className="font-medium">{result.name}</TableCell>
-                          <TableCell className="capitalize">{result.title}</TableCell>
-                          <TableCell className="text-center">
-                            <span className={`font-bold ${getScoreColor(result.score, result.total_questions)}`}>
-                              {result.score} / {result.total_questions}
-                            </span>
-                          </TableCell>
-                          <TableCell className="text-center">{result.total_questions}</TableCell>
-                          <TableCell className="text-center">
-                            <div className="flex items-center justify-center gap-1">
-                              <Clock size={14} />
-                              {result.time_taken === 0 ? "—" : `${result.time_taken}s`}
+            <div className="overflow-x-auto rounded-[14px] border shadow-md">
+
+              <table className="w-full bg-white">
+
+                <thead className="bg-gradient-to-r from-[#7616AC] to-[#1907AD]">
+                  <tr>
+                    <th className="px-4 py-3 text-left text-sm text-white">Date</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Guest</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Check-in</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Check-out</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Status</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Duration</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {filteredAttendance.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map((record, index) => {
+                    const initials = record.name
+                      ?.split(" ")
+                      .map((w) => w[0])
+                      .join("")
+                      .slice(0, 2)
+                      .toUpperCase();
+
+                    return (
+                      <tr key={record.id ?? index} className="border-b hover:bg-gray-50 transition">
+
+                        <td className="px-4 py-4 font-medium text-gray-700">
+                          {record.date}
+                        </td>
+
+                        <td className="px-4 py-4 flex items-center gap-3">
+                          <div className="h-10 w-10 rounded-full bg-white flex items-center justify-center shadow">
+                            <div
+                              className="h-8 w-8 rounded-full flex items-center justify-center text-white text-xs font-semibold"
+                              style={{
+                                background: "linear-gradient(135deg, #615FFF 0%, #AD46FF 100%)",
+                              }}
+                            >
+                              {initials}
                             </div>
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Badge variant={getBadgeVariant(result.badge) as any}>
-                              {result.badge}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>
-                            {new Date(result.submitted_at).toLocaleString("en-IN", {
-                              dateStyle: "medium",
-                              timeStyle: "short",
-                            })}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                          </div>
+                          {record.name}
+                        </td>
+
+                        <td className="px-4 py-4">
+                          {formatDateTime(record.check_in_time)}
+                        </td>
+
+                        <td className="px-4 py-4">
+                          {record.check_out_time ? formatDateTime(record.check_out_time) : "—"}
+                        </td>
+
+                        <td className="px-4 py-4">
+                          <Badge
+                            className={
+                              record.status?.toLowerCase() === "absent"
+                                ? "bg-red-100 text-red-700 hover:bg-red-100"
+                                : "bg-green-100 text-green-700 hover:bg-green-100"
+                            }
+                          >
+                            {record.status?.toUpperCase() || "UNKNOWN"}
+                          </Badge>
+                        </td>
+
+                        <td className="px-4 py-4 font-medium text-gray-700">
+                          {record.duration_hours?.toFixed(2)} hrs
+                        </td>
+
+                      </tr>
+                    );
+                  })}
+                </tbody>
+
+              </table>
+            </div>
+
+            {/* Pagination Controls */}
+            {filteredAttendance.length > 0 && (
+              <div className="flex flex-col sm:flex-row items-center justify-start py-4 gap-6 mt-4">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                    disabled={currentPage === 1}
+                    className="px-4 py-2 border border-gray-200 rounded-xl text-[14px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Previous
+                  </button>
+                  <div className="flex items-center gap-1 px-2">
+                    <span className="text-[14px] font-bold text-gray-700">{currentPage}</span>
+                    <span className="text-[14px] font-medium text-gray-500">/ {Math.ceil(filteredAttendance.length / itemsPerPage) || 1}</span>
+                  </div>
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, Math.ceil(filteredAttendance.length / itemsPerPage)))}
+                    disabled={currentPage === Math.ceil(filteredAttendance.length / itemsPerPage) || filteredAttendance.length === 0}
+                    className="px-4 py-2 border border-gray-200 rounded-xl text-[14px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Next
+                  </button>
                 </div>
-              )}
-            </CardContent>
-          </>
+                <div className="text-[14px] text-gray-500 font-medium hidden sm:block">
+                  Showing <span className="font-bold text-gray-900">{Math.min((currentPage - 1) * itemsPerPage + 1, filteredAttendance.length)}</span> to <span className="font-bold text-gray-900">{Math.min(currentPage * itemsPerPage, filteredAttendance.length)}</span> of <span className="font-bold text-gray-900">{filteredAttendance.length}</span> records
+                </div>
+              </div>
+            )}
+          </div>
         )}
-      </Card>
+
+        {/* ================= Results ================= */}
+        {activeTab === "results" && (
+          <div className="mt-4">
+            <div className="overflow-x-auto rounded-[14px] border shadow-md">
+
+              <table className="w-full bg-white">
+
+                <thead className="bg-gradient-to-r from-[#7616AC] to-[#1907AD]">
+                  <tr>
+                    <th className="px-4 py-3 text-left text-sm text-white">Guest</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Quiz</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Score</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Questions</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Time</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Badge</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Submitted</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {filteredResults.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map((result, index) => (
+                    <tr key={result.id ?? index} className="border-b hover:bg-gray-50 transition">
+
+                      <td className="px-4 py-4">{result.name}</td>
+
+                      <td className="px-4 py-4">{result.title}</td>
+
+                      <td className="px-4 py-4 font-semibold text-purple-700">{result.score}</td>
+
+                      <td className="px-4 py-4">{result.total_questions}</td>
+
+                      <td className="px-4 py-4">{result.time_taken}s</td>
+
+                      <td className="px-4 py-4">
+                        <Badge variant={getBadgeVariant(result.badge)} className="capitalize">
+                          {result.badge}
+                        </Badge>
+                      </td>
+
+                      <td className="px-4 py-4 text-gray-500 text-xs">
+                        {new Date(result.submitted_at).toLocaleString()}
+                      </td>
+
+                    </tr>
+                  ))}
+                </tbody>
+
+              </table>
+            </div>
+
+            {/* Pagination Controls */}
+            {filteredResults.length > 0 && (
+              <div className="flex flex-col sm:flex-row items-center justify-start py-4 gap-6 mt-4">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                    disabled={currentPage === 1}
+                    className="px-4 py-2 border border-gray-200 rounded-xl text-[14px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Previous
+                  </button>
+                  <div className="flex items-center gap-1 px-2">
+                    <span className="text-[14px] font-bold text-gray-700">{currentPage}</span>
+                    <span className="text-[14px] font-medium text-gray-500">/ {Math.ceil(filteredResults.length / itemsPerPage) || 1}</span>
+                  </div>
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, Math.ceil(filteredResults.length / itemsPerPage)))}
+                    disabled={currentPage === Math.ceil(filteredResults.length / itemsPerPage) || filteredResults.length === 0}
+                    className="px-4 py-2 border border-gray-200 rounded-xl text-[14px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Next
+                  </button>
+                </div>
+                <div className="text-[14px] text-gray-500 font-medium hidden sm:block">
+                  Showing <span className="font-bold text-gray-900">{Math.min((currentPage - 1) * itemsPerPage + 1, filteredResults.length)}</span> to <span className="font-bold text-gray-900">{Math.min(currentPage * itemsPerPage, filteredResults.length)}</span> of <span className="font-bold text-gray-900">{filteredResults.length}</span> results
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= Quizzes ================= */}
+        {activeTab === "quizzes" && (
+          <div className="mt-4">
+            <div className="overflow-x-auto rounded-[14px] border shadow-md">
+
+              <table className="w-full bg-white">
+
+                <thead className="bg-gradient-to-r from-[#7616AC] to-[#1907AD]">
+                  <tr>
+                    <th className="px-4 py-3 text-left text-sm text-white">Title</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Questions</th>
+                    <th className="px-4 py-3 text-left text-sm text-white">Created</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {filteredQuizzes.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map((quiz, index) => (
+                    <tr key={quiz.id ?? index} className="border-b hover:bg-gray-50 transition">
+
+                      <td className="px-4 py-4">{quiz.quiz_title}</td>
+
+                      <td className="px-4 py-4">{quiz.no_of_questions}</td>
+
+                      <td className="px-4 py-4">
+                        {new Date(quiz.created_at).toLocaleString()}
+                      </td>
+
+                    </tr>
+                  ))}
+                </tbody>
+
+              </table>
+            </div>
+
+            {/* Pagination Controls */}
+            {filteredQuizzes.length > 0 && (
+              <div className="flex flex-col sm:flex-row items-center justify-start py-4 gap-6 mt-4">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                    disabled={currentPage === 1}
+                    className="px-4 py-2 border border-gray-200 rounded-xl text-[14px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Previous
+                  </button>
+                  <div className="flex items-center gap-1 px-2">
+                    <span className="text-[14px] font-bold text-gray-700">{currentPage}</span>
+                    <span className="text-[14px] font-medium text-gray-500">/ {Math.ceil(filteredQuizzes.length / itemsPerPage) || 1}</span>
+                  </div>
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, Math.ceil(filteredQuizzes.length / itemsPerPage)))}
+                    disabled={currentPage === Math.ceil(filteredQuizzes.length / itemsPerPage) || filteredQuizzes.length === 0}
+                    className="px-4 py-2 border border-gray-200 rounded-xl text-[14px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Next
+                  </button>
+                </div>
+                <div className="text-[14px] text-gray-500 font-medium hidden sm:block">
+                  Showing <span className="font-bold text-gray-900">{Math.min((currentPage - 1) * itemsPerPage + 1, filteredQuizzes.length)}</span> to <span className="font-bold text-gray-900">{Math.min(currentPage * itemsPerPage, filteredQuizzes.length)}</span> of <span className="font-bold text-gray-900">{filteredQuizzes.length}</span> quizzes
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+      </div>
     </div>
   );
 }

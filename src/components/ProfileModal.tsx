@@ -140,7 +140,7 @@ const ProfileModal = ({ isOpen, onClose }: ProfileModalProps) => {
             <TabsTrigger value="profile">Profile Info</TabsTrigger>
             <TabsTrigger value="password">Change Password</TabsTrigger>
           </TabsList>
-----------
+          ----------
           <TabsContent value="profile" className="space-y-4">
             <div className="space-y-2">
               <Label>Name</Label>

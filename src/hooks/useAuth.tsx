@@ -3,15 +3,16 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 
 export const useAuth = () => {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    return !!localStorage.getItem("access_token");
+  });
+  const [isLoading, setIsLoading] = useState<boolean>(false);
   const navigate = useNavigate();
 
   useEffect(() => {
     const checkAuth = () => {
       const token = localStorage.getItem("access_token");
       setIsAuthenticated(!!token);
-      setIsLoading(false);
     };
 
     checkAuth();

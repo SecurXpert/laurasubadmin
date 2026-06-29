@@ -1,563 +1,492 @@
-import { useState, useEffect } from 'react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { toast } from 'sonner';
-import { Loader2 } from 'lucide-react';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { useEffect, useState } from "react";
+import axios from "axios";
+import { toast } from "@/components/ui/use-toast";
+import { FaTrash } from "react-icons/fa";
+import { FiClock, FiUser } from "react-icons/fi";
+import { FiUpload, FiPlus } from "react-icons/fi";
+import { FiEye, FiTrash2 } from "react-icons/fi";
+import { FiFileText, FiActivity, FiUsers, FiTrendingUp } from "react-icons/fi";
+import { FiFilter } from "react-icons/fi";
+import { FiSearch } from "react-icons/fi";
+import { FiRefreshCw } from "react-icons/fi";
+import { HiOutlineQuestionMarkCircle, HiOutlineChartBar, HiOutlineClock, HiOutlineCalendar } from "react-icons/hi";
+import { Save, HelpCircle, BarChart3, Clock, Calendar, Eye, Trash2 } from "lucide-react";
+import CreateGuestQuizModal from "./CreateGuestQuizModal";
+import AddGuestQuestionModal from "./AddGuestQuestionModal";
+import BulkUploadGuestQuizModal from "./BulkUploadGuestQuizModal";
+import ViewGuestQuizModal from "./ViewGuestQuizModal";
 
-interface GuestQuiz {
-  id: string;
+const API_BASE = "https://lauratek.in:8000";
+const getToken = () => localStorage.getItem("access_token");
+
+export type GuestQuiz = {
+  id: number;
   title: string;
   description: string;
   created_at?: string;
-}
-
-interface QuestionForm {
-  quiz_id: string;
-  question_text: string;
-  option_a: string;
-  option_b: string;
-  option_c: string;
-  option_d: string;
-  correct_option: string;
-}
+  course_id?: number;
+  timer?: number;
+  no_of_questions?: number;   // ✅ ADD THIS
+};
 
 const GuestQuiz = () => {
   const [quizzes, setQuizzes] = useState<GuestQuiz[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [showModal, setShowModal] = useState(false);
+  const [questionCounts, setQuestionCounts] = useState<{ [key: number]: number }>({});
+  const [selectedQuiz, setSelectedQuiz] = useState("all");
 
-  // Create quiz form
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
 
-  // Add single question
-  const [showAddQuestion, setShowAddQuestion] = useState(false);
-  const [questionForm, setQuestionForm] = useState<QuestionForm>({
-    quiz_id: '',
-    question_text: '',
-    option_a: '',
-    option_b: '',
-    option_c: '',
-    option_d: '',
-    correct_option: '',
-  });
-  const [questionSubmitting, setQuestionSubmitting] = useState(false);
 
-  // Bulk upload
-  const [showBulkUpload, setShowBulkUpload] = useState(false);
-  const [bulkQuizId, setBulkQuizId] = useState<string>('');
-  const [csvFile, setCsvFile] = useState<File | null>(null);
-  const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [filteredQuizzes, setFilteredQuizzes] = useState<GuestQuiz[]>([]);
 
-  // Search
-  const [searchQuizId, setSearchQuizId] = useState('');
+  // PAGINATION
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 6;
 
-  const API_BASE = 'http://192.168.0.143:10000/sub-admin/guest-quiz/';
+  // ADD QUESTION
+  const [showQuestionModal, setShowQuestionModal] = useState(false);
 
-  const getAuthHeaders = () => {
-    const token = localStorage.getItem('access_token');
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  };
+  // BULK CSV
+  const [showBulkModal, setShowBulkModal] = useState(false);
 
-  const fetchQuizzes = async () => {
-    setLoading(true);
+  // SEARCH
+  const [searchId, setSearchId] = useState("");
+  const [questionsResult, setQuestionsResult] = useState<any[]>([]);
+  const [viewingQuizId, setViewingQuizId] = useState<number | null>(null);
+  const [successMessage, setSuccessMessage] = useState("");
+
+  // ================= GET QUIZZES =================
+  const fetchGuestQuizzes = async () => {
     try {
-      const res = await fetch(API_BASE, { headers: getAuthHeaders() });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      setQuizzes(Array.isArray(data) ? data : []);
-    } catch (err) {
-      console.error(err);
-      toast.error('Failed to load quizzes');
+      setLoading(true);
+      const res = await axios.get(
+        `${API_BASE}/admin/guest-quiz/guest/`,
+        {
+          headers: {
+            Authorization: `Bearer ${getToken()}`,
+          },
+        }
+      );
+      if (Array.isArray(res.data)) {
+        setQuizzes(res.data);
+        // SUCCESS MESSAGE
+        setSuccessMessage("Quiz created successfully");
+        // AUTO REMOVE MESSAGE
+        setTimeout(() => {
+          setSuccessMessage("");
+        }, 3000);
+      }
+    } catch {
+      setError("Failed to fetch guest quizzes");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleCreateQuiz = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !description.trim()) {
-      toast.error('Title and description required');
-      return;
-    }
+  // ================= DELETE QUIZ =================
+  const handleDelete = async (quizId: number) => {
+    if (!window.confirm("Are you sure?")) return;
     try {
-      const res = await fetch(API_BASE, {
-        method: 'POST',
-        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: title.trim(), description: description.trim() }),
-      });
-      if (!res.ok) throw new Error('Create failed');
-      toast.success('Quiz created');
-      setTitle('');
-      setDescription('');
-      setShowCreateForm(false);
-      fetchQuizzes();
+      await axios.delete(
+        `${API_BASE}/sub-admin/guest-quiz/${quizId}`,
+        {
+          headers: { Authorization: `Bearer ${getToken()}` },
+        }
+      );
+      setQuizzes((prev) => prev.filter((q) => q.id !== quizId));
     } catch (err) {
-      toast.error('Failed to create quiz');
-    }
-  };
-
-  const handleDelete = async (id: string, quizTitle: string) => {
-    if (!window.confirm(`Delete "${quizTitle}"?`)) return;
-    setDeletingId(id);
-    try {
-      const res = await fetch(`${API_BASE}${id}`, {
-        method: 'DELETE',
-        headers: getAuthHeaders(),
+      console.error("Delete error:", err);
+      toast({
+        title: "Error",
+        description: "Failed to delete quiz.",
+        variant: "destructive",
       });
-      if (!res.ok) throw new Error('Delete failed');
-      toast.success('Deleted');
-      fetchQuizzes();
-    } catch {
-      toast.error('Delete failed');
-    } finally {
-      setDeletingId(null);
     }
   };
 
-  const handleQuestionChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
-  ) => {
-    const { name, value } = e.target;
-    setQuestionForm((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const handleAddQuestion = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!questionForm.quiz_id) {
-      toast.error('Select quiz');
-      return;
-    }
-    if (!questionForm.question_text.trim() || !questionForm.option_a.trim() || !questionForm.option_b.trim()) {
-      toast.error('Question and options A & B required');
-      return;
-    }
-    if (!['a','b','c','d'].includes(questionForm.correct_option.toLowerCase())) {
-      toast.error('Select correct option (a/b/c/d)');
-      return;
-    }
-
-    setQuestionSubmitting(true);
-    try {
-      const payload = {
-        quiz_id: Number(questionForm.quiz_id),
-        question_text: questionForm.question_text.trim(),
-        option_a: questionForm.option_a.trim(),
-        option_b: questionForm.option_b.trim(),
-        option_c: questionForm.option_c.trim(),
-        option_d: questionForm.option_d.trim(),
-        correct_option: questionForm.correct_option.toLowerCase(),
-      };
-
-      const res = await fetch(`${API_BASE}questions`, {
-        method: 'POST',
-        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) throw new Error('Add question failed');
-      toast.success('Question added');
-      setShowAddQuestion(false);
-      setQuestionForm({
-        quiz_id: '',
-        question_text: '',
-        option_a: '',
-        option_b: '',
-        option_c: '',
-        option_d: '',
-        correct_option: '',
-      });
-    } catch {
-      toast.error('Failed to add question');
-    } finally {
-      setQuestionSubmitting(false);
-    }
-  };
-
-  const handleBulkUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!bulkQuizId) {
-      toast.error('Select quiz');
-      return;
-    }
-    if (!csvFile) {
-      toast.error('Select CSV file');
-      return;
-    }
-
-    setBulkSubmitting(true);
-    try {
-      const formData = new FormData();
-      formData.append('file', csvFile);
-
-      const res = await fetch(`${API_BASE}upload-mcq-csv`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: formData,
-      });
-
-      if (!res.ok) throw new Error('Upload failed');
-      const result = await res.json();
-      toast.success(result.message || 'Questions uploaded');
-      setShowBulkUpload(false);
-      setCsvFile(null);
-      setBulkQuizId('');
-      fetchQuizzes();
-    } catch {
-      toast.error('Bulk upload failed');
-    } finally {
-      setBulkSubmitting(false);
-    }
-  };
-
-  const handleSearch = () => {
-    if (!searchQuizId.trim()) return fetchQuizzes();
-    const filtered = quizzes.filter(q =>
-      String(q.id).toLowerCase().includes(searchQuizId.toLowerCase())
+  const fetchQuestionCounts = async () => {
+    const counts: { [key: number]: number } = {};
+    await Promise.all(
+      quizzes.map(async (quiz) => {
+        try {
+          const res = await axios.get(
+            `${API_BASE}/sub-admin/guest-quiz/quiz-view/${quiz.id}`,
+            {
+              headers: {
+                Authorization: `Bearer ${getToken()}`,
+              },
+            }
+          );
+          counts[quiz.id] = res.data?.length || 0;
+        } catch {
+          counts[quiz.id] = 0;
+        }
+      })
     );
-    setQuizzes(filtered);
+    setQuestionCounts(counts);
   };
 
-  const handleClear = () => {
-    setSearchQuizId('');
-    fetchQuizzes();
+
+
+  // ================= VIEW QUIZ QUESTIONS =================
+  const handleViewQuiz = async (quizId: number) => {
+    try {
+      const res = await axios.get(
+        `${API_BASE}/sub-admin/guest-quiz/quiz-view/${quizId}`,
+        {
+          headers: { Authorization: `Bearer ${getToken()}` },
+        }
+      );
+      setQuestionsResult(res.data || []);
+      setViewingQuizId(quizId);
+    } catch (error) {
+      console.error("Error fetching quiz questions:", error);
+      setQuestionsResult([]);
+    }
+  };
+
+  // ================= BACK TO QUIZ LIST =================
+  const handleBackToQuizzes = () => {
+    setViewingQuizId(null);
+    setQuestionsResult([]);
+  };
+
+  // ================= SEARCH =================
+  const handleSearch = async () => {
+    if (!searchId) return;
+    try {
+      const res = await axios.get(
+        `${API_BASE}/sub-admin/guest-quiz/quiz-view/${searchId}`,
+        {
+          headers: { Authorization: `Bearer ${getToken()}` },
+        }
+      );
+      setQuestionsResult(res.data || []);
+    } catch (err) {
+      console.error("Search error:", err);
+    }
   };
 
   useEffect(() => {
-    fetchQuizzes();
+    let filtered = quizzes;
+    // 🔍 Search
+    if (searchTerm.trim() !== "") {
+      filtered = filtered.filter((q) =>
+        q.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        String(q.course_id || "").includes(searchTerm)
+      );
+    }
+    // 🎯 Selected Quiz Filter
+    if (selectedQuiz !== "all") {
+      filtered = filtered.filter(
+        (q) => q.id === Number(selectedQuiz)
+      );
+    }
+    setFilteredQuizzes(filtered);
+    setCurrentPage(1);
+  }, [searchTerm, selectedQuiz, quizzes]);
+
+  const handleResetFilters = () => {
+    setSearchTerm("");
+    setStatusFilter("all");
+    setSelectedQuiz("all");
+  };
+  useEffect(() => {
+    fetchGuestQuizzes();
   }, []);
+  const totalPages = Math.ceil(filteredQuizzes.length / itemsPerPage);
+  const paginatedQuizzes = filteredQuizzes.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage
+  );
+
+  const isAnyModalOpen = showModal || showQuestionModal || showBulkModal || viewingQuizId !== null;
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
-      <div className="max-w-7xl mx-auto">
-        {/* Header & Action Buttons */}
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold text-gray-800 mb-4">Guest Quizzes</h1>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              onClick={() => setShowCreateForm(!showCreateForm)}
-              className="bg-blue-600 hover:bg-blue-700 text-white"
-            >
-              Create Quiz
-            </Button>
-            <Button
-              onClick={() => setShowAddQuestion(!showAddQuestion)}
-              className="bg-green-600 hover:bg-green-700 text-white"
-            >
-              Add Question
-            </Button>
-            <Button
-              onClick={() => setShowBulkUpload(!showBulkUpload)}
-              className="bg-purple-600 hover:bg-purple-700 text-white"
-            >
-              Bulk Upload
-            </Button>
-          </div>
-        </div>
-
-        {/* Toggle Forms */}
-        {showCreateForm && (
-          <Card className="mb-8 shadow-sm">
-            <CardHeader className="pb-3">
-              <CardTitle>Create New Quiz</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleCreateQuiz} className="space-y-5">
-                <div>
-                  <Label>Title *</Label>
-                  <Input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Quiz title"
-                  />
-                </div>
-                <div>
-                  <Label>Description</Label>
-                  <Textarea
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Short description"
-                    rows={3}
-                  />
-                </div>
-                <div className="flex gap-3">
-                  <Button type="submit" className="bg-green-600 hover:bg-green-700">
-                    Save
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setShowCreateForm(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        )}
-
-        {showAddQuestion && (
-          <Card className="mb-8 shadow-sm">
-            <CardHeader className="pb-3">
-              <CardTitle>Add New Question</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleAddQuestion} className="space-y-5">
-                {/* ... same form content as before ... */}
-                <div>
-                  <Label>Select Quiz *</Label>
-                  <Select
-                    value={String(questionForm.quiz_id)}
-                    onValueChange={(v) => setQuestionForm(prev => ({ ...prev, quiz_id: v }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Choose quiz..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {quizzes.map(q => (
-                        <SelectItem key={q.id} value={String(q.id)}>
-                          {q.title}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label>Question *</Label>
-                  <Textarea
-                    name="question_text"
-                    value={questionForm.question_text}
-                    onChange={handleQuestionChange}
-                    rows={3}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <Label>Option A *</Label>
-                    <Input name="option_a" value={questionForm.option_a} onChange={handleQuestionChange} />
-                  </div>
-                  <div>
-                    <Label>Option B *</Label>
-                    <Input name="option_b" value={questionForm.option_b} onChange={handleQuestionChange} />
-                  </div>
-                  <div>
-                    <Label>Option C</Label>
-                    <Input name="option_c" value={questionForm.option_c} onChange={handleQuestionChange} />
-                  </div>
-                  <div>
-                    <Label>Option D</Label>
-                    <Input name="option_d" value={questionForm.option_d} onChange={handleQuestionChange} />
-                  </div>
-                </div>
-
-                <div>
-                  <Label>Correct Option *</Label>
-                  <div className="flex gap-2 flex-wrap">
-                    {['a','b','c','d'].map(opt => (
-                      <Button
-                        key={opt}
-                        type="button"
-                        variant={questionForm.correct_option === opt ? 'default' : 'outline'}
-                        size="sm"
-                        onClick={() => setQuestionForm(prev => ({ ...prev, correct_option: opt }))}
-                      >
-                        {opt.toUpperCase()}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex gap-3">
-                  <Button
-                    type="submit"
-                    disabled={questionSubmitting}
-                    className="bg-green-600 hover:bg-green-700"
-                  >
-                    {questionSubmitting ? 'Adding...' : 'Add Question'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setShowAddQuestion(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        )}
-
-        {showBulkUpload && (
-          <Card className="mb-8 shadow-sm">
-            <CardHeader className="pb-3">
-              <CardTitle>Bulk Upload Questions (CSV)</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleBulkUpload} className="space-y-5">
-                <div>
-                  <Label>Select Quiz *</Label>
-                  <Select value={bulkQuizId} onValueChange={setBulkQuizId}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Choose quiz..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {quizzes.map(q => (
-                        <SelectItem key={q.id} value={q.id}>
-                          {q.title}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label>CSV File *</Label>
-                  <Input
-                    type="file"
-                    accept=".csv"
-                    onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
-                  />
-                  <p className="text-xs text-gray-500 mt-1">
-                    Columns: question,option_a,option_b,option_c,option_d,correct_option
-                  </p>
-                </div>
-
-                <div className="flex gap-3">
-                  <Button
-                    type="submit"
-                    disabled={bulkSubmitting || !bulkQuizId || !csvFile}
-                    className="bg-purple-600 hover:bg-purple-700"
-                  >
-                    {bulkSubmitting ? 'Uploading...' : 'Upload CSV'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setShowBulkUpload(false);
-                      setCsvFile(null);
-                      setBulkQuizId('');
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Search Bar */}
-        <div className="mb-6 bg-white p-4 rounded-lg shadow-sm border">
-          <div className="flex flex-wrap items-end gap-4">
-            <div className="flex-1 min-w-[260px]">
-              <Label className="mb-2 block">Search by Quiz ID</Label>
-              <Input
-                placeholder="Enter Quiz ID"
-                value={searchQuizId}
-                onChange={(e) => setSearchQuizId(e.target.value)}
-                className="max-w-md"
-              />
+    <div className="w-full space-y-6">
+      {!isAnyModalOpen ? (
+        <>
+          {/* HEADER */}
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6">
+            {/* LEFT SIDE */}
+            <div>
+              <h1 className="text-3xl font-bold text-slate-800">Guest Quizzes</h1>
+              <p className="text-muted-foreground">
+                Manage public quizzes accessible without login
+              </p>
             </div>
-            <div className="flex gap-2">
-              <Button
-                onClick={handleSearch}
-                className="bg-black text-white hover:bg-black/90 px-8"
+            {/* RIGHT SIDE BUTTONS */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 w-full lg:w-auto">
+              {/* BULK UPLOAD */}
+              <button
+                onClick={() => {
+                  setShowBulkModal(!showBulkModal);
+                  setShowModal(false);
+                  setShowQuestionModal(false);
+                }}
+                className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-200 bg-white text-gray-700 text-sm font-medium hover:bg-gray-50 transition h-10"
               >
-                Search
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={handleClear}
-                className="px-8"
+                <FiUpload className="text-base" />
+                Bulk Upload
+              </button>
+              {/* ADD QUESTION */}
+              <button
+                onClick={() => {
+                  setShowQuestionModal(!showQuestionModal);
+                  setShowModal(false);
+                  setShowBulkModal(false);
+                }}
+                className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-200 bg-white text-gray-700 text-sm font-medium hover:bg-gray-50 transition h-10"
               >
-                Clear
-              </Button>
+                <FiPlus className="text-base" />
+                Add Question
+              </button>
+              {/* CREATE QUIZ */}
+              <button
+                onClick={() => {
+                  setShowModal(!showModal);
+                  setShowQuestionModal(false);
+                  setShowBulkModal(false);
+                }}
+                className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2 rounded-lg text-white text-sm font-medium shadow-md
+               bg-gradient-to-r from-[#4F46E5] to-[#9333EA] hover:opacity-95 transition h-10"
+              >
+                <FiPlus className="text-base" />
+                Create Quiz
+              </button>
             </div>
           </div>
-        </div>
 
-        {/* Quiz List Table */}
-        <div className="bg-white rounded-lg shadow border overflow-hidden">
-          <div className="px-6 py-4 border-b bg-gray-50">
-            <h2 className="text-lg font-semibold text-gray-800">Guest Quiz List</h2>
+
+
+          {/* FILTERS */}
+          <div className="bg-white p-5 rounded-xl shadow border mb-6">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="bg-gradient-to-r from-[#4F46E5] to-[#9333EA] text-white p-3 rounded-xl">
+                <FiFilter size={18} />
+              </div>
+              <div>
+                <h2 className="font-semibold text-gray-800">
+                  Filters & Search
+                </h2>
+                <p className="text-sm text-gray-500">
+                  Find and filter guest quizzes
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <div className="flex-grow relative w-full sm:w-auto">
+                <input
+                  type="text"
+                  placeholder="Search quizzes by name, course id..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full border bg-gray-50 p-2.5 pl-10 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 text-sm h-10"
+                />
+                <FiSearch className="absolute left-3 top-3.5 text-gray-400 text-base" />
+              </div>
+              <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+                <select
+                  value={selectedQuiz}
+                  onChange={(e) => setSelectedQuiz(e.target.value)}
+                  className="w-full sm:w-48 border bg-gray-50 px-3 py-2 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 text-sm h-10"
+                >
+                  <option value="all">All Quizzes</option>
+                  {quizzes.map((quiz) => (
+                    <option key={quiz.id} value={quiz.id}>
+                      {quiz.title}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={handleResetFilters}
+                  className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-lg border bg-gray-50 hover:bg-gray-100 text-gray-600 text-sm h-10 shrink-0"
+                >
+                  <FiRefreshCw className="text-base" />
+                  Reset
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Guest Quizzes Cards Header */}
+          <div className="flex justify-between items-center mb-6">
+            <h2 className="text-2xl font-semibold text-slate-800">Guest Quiz List</h2>
           </div>
 
           {loading ? (
-            <div className="py-16 flex justify-center">
-              <Loader2 className="h-10 w-10 animate-spin text-blue-600" />
-            </div>
-          ) : quizzes.length === 0 ? (
-            <div className="py-16 text-center text-gray-500">
-              No guest quizzes found
+            <div className="flex justify-center items-center py-20">
+              <p className="text-slate-500 font-medium animate-pulse">Loading guest quizzes...</p>
             </div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-gray-50">
-                  <TableHead className="w-24 pl-6">ID</TableHead>
-                  <TableHead>Title</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead className="w-32 text-right pr-6">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {quizzes.map((quiz) => (
-                  <TableRow key={quiz.id} className="hover:bg-gray-50">
-                    <TableCell className="font-medium pl-6">{quiz.id}</TableCell>
-                    <TableCell className="font-medium">{quiz.title}</TableCell>
-                    <TableCell className="text-gray-600">
-                      {quiz.description || '—'}
-                    </TableCell>
-                    <TableCell className="text-right pr-6">
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => handleDelete(quiz.id, quiz.title)}
-                        disabled={deletingId === quiz.id}
+            <>
+              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+                {paginatedQuizzes.map((quiz) => (
+                  <div
+                    key={quiz.id}
+                  className="relative overflow-hidden p-4 sm:p-6 rounded-[24px] border border-gray-100 shadow-sm bg-white hover:shadow-md transition-all duration-300 flex flex-col justify-between"
+                  style={{ borderTop: "1.35px solid #F3F4F6" }}
+                >
+
+                  <div className="relative z-10">
+                    {/* Header */}
+                    <div className="flex justify-between items-start mb-5">
+                      <div>
+                        <h3 className="font-bold text-lg sm:text-xl text-slate-800 tracking-tight leading-tight capitalize">
+                          {quiz.title}
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-400 mt-1 line-clamp-2">
+                          {quiz.description || "No description"}
+                        </p>
+                      </div>
+                      
+                    </div>
+
+                    {/* Stats Grid */}
+                    <div className="grid grid-cols-3 gap-1.5 sm:gap-3 mb-6">
+                      {/* Questions Box */}
+                      <div className="bg-slate-50/70 p-2 sm:p-3 rounded-[16px] flex flex-col items-center justify-center text-center border border-slate-100/50">
+                        <HelpCircle className="w-4 h-4 sm:w-5 h-5 text-blue-500" />
+                        <span className="text-[9px] sm:text-[10px] text-slate-400 font-medium mt-1">Questions</span>
+                        <span className="text-xs sm:text-sm md:text-base font-bold text-slate-800 mt-0.5">
+                          {quiz.no_of_questions ?? 0}
+                        </span>
+                      </div>
+
+                      {/* Course Id Box */}
+                      <div className="bg-slate-50/70 p-2 sm:p-3 rounded-[16px] flex flex-col items-center justify-center text-center border border-slate-100/50">
+                        <BarChart3 className="w-4 h-4 sm:w-5 h-5 text-purple-500" />
+                        <span className="text-[9px] sm:text-[10px] text-slate-400 font-medium mt-1">Course Id</span>
+                        <span className="text-xs sm:text-sm md:text-base font-bold text-slate-800 mt-0.5">
+                          {quiz.course_id ?? "—"}
+                        </span>
+                      </div>
+
+                      {/* Duration Box */}
+                      <div className="bg-slate-50/70 p-2 sm:p-3 rounded-[16px] flex flex-col items-center justify-center text-center border border-slate-100/50">
+                        <Clock className="w-4 h-4 sm:w-5 h-5 text-orange-500" />
+                        <span className="text-[9px] sm:text-[10px] text-slate-400 font-medium mt-1">Duration</span>
+                        <span className="text-xs sm:text-sm md:text-base font-bold text-slate-800 mt-0.5">
+                          {quiz.timer !== undefined ? `${quiz.timer}m` : "—"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Actions & Footer */}
+                  <div>
+                    <div className="flex gap-3 w-full mb-4">
+                      <button
+                        className="flex-1 rounded-[12px] text-white font-semibold py-2.5 h-11 flex items-center justify-center gap-2 border-0 shadow-sm cursor-pointer transition-all duration-200 hover:opacity-95 text-xs sm:text-sm"
+                        style={{ background: "linear-gradient(90deg, #2563EB 0%, #3161EB 7.14%, #3B5FEB 14.29%, #435CEB 21.43%, #4A5AEC 28.57%, #5157EC 35.71%, #5755EC 42.86%, #5C52EC 50%, #624FEC 57.14%, #664CEC 64.29%, #6B49EC 71.43%, #7045ED 78.57%, #7442ED 85.71%, #783EED 92.86%, #7C3AED 100%)" }}
+                        onClick={() => handleViewQuiz(quiz.id)}
                       >
-                        {deletingId === quiz.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          'Delete'
-                        )}
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                        <Eye className="w-4 h-4" />
+                        View
+                      </button>
+
+                      <button
+                        className="flex-1 rounded-[12px] bg-[#ff4b4c] hover:bg-[#ef4444] text-white font-semibold py-2.5 h-11 flex items-center justify-center gap-2 border-0 shadow-sm cursor-pointer transition-all duration-200 text-xs sm:text-sm"
+                        onClick={() => handleDelete(quiz.id)}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        Delete
+                      </button>
+                    </div>
+
+                    {/* Footer */}
+                    <div className="flex items-center gap-1.5 text-xs text-slate-400 pt-3 border-t border-slate-50">
+                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                      <span>
+                        Updated {quiz.created_at
+                          ? new Date(quiz.created_at).toLocaleDateString('en-GB')
+                          : 'N/A'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              </div>
+
+              {totalPages > 0 && (
+                <div className="flex justify-center items-center gap-2 mt-8 mb-4">
+                  <button
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={currentPage === 1}
+                    className="px-3 py-1.5 rounded-lg border bg-white text-gray-600 disabled:opacity-50 disabled:pointer-events-none hover:bg-gray-50 transition text-sm font-medium"
+                  >
+                    Previous
+                  </button>
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: totalPages }).map((_, i) => (
+                      <button
+                        key={i}
+                        onClick={() => setCurrentPage(i + 1)}
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm font-medium transition ${
+                          currentPage === i + 1
+                            ? "bg-[#4F46E5] text-white border-[#4F46E5]"
+                            : "bg-white border text-gray-600 hover:bg-gray-50"
+                        }`}
+                      >
+                        {i + 1}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={currentPage === totalPages}
+                    className="px-3 py-1.5 rounded-lg border bg-white text-gray-600 disabled:opacity-50 disabled:pointer-events-none hover:bg-gray-50 transition text-sm font-medium"
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </>
           )}
-        </div>
-      </div>
+        </>
+      ) : (
+        <>
+          {showModal && (
+            <CreateGuestQuizModal
+              onClose={() => setShowModal(false)}
+              onSuccess={() => {
+                setShowModal(false);
+                fetchGuestQuizzes();
+              }}
+            />
+          )}
+          {showQuestionModal && (
+            <AddGuestQuestionModal
+              quizzes={quizzes}
+              onClose={() => {
+                setShowQuestionModal(false);
+                fetchGuestQuizzes();
+              }}
+            />
+          )}
+          {showBulkModal && (
+            <BulkUploadGuestQuizModal
+              quizzes={quizzes}
+              onClose={() => {
+                setShowBulkModal(false);
+                fetchGuestQuizzes();
+              }}
+            />
+          )}
+          {viewingQuizId !== null && (
+            <ViewGuestQuizModal
+              quiz={quizzes.find((q) => q.id === viewingQuizId)}
+              quizId={viewingQuizId}
+              questions={questionsResult}
+              onClose={handleBackToQuizzes}
+            />
+          )}
+        </>
+      )}
     </div>
   );
 };

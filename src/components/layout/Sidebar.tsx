@@ -35,11 +35,11 @@ const Sidebar = ({ isCollapsed, onToggle }: SidebarProps) => {
       label: "Attendance",
       path: "/attendance",
     },
-    // {
-    //   icon: User,
-    //   label: "Profile",
-    //   path: "/dashboard/profile",
-    // },
+    {
+      icon: User,
+      label: "Profile",
+      path: "/profile1",
+    },
   ];
 
   return (

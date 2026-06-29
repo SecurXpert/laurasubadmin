@@ -1,272 +1,247 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Upload, FileUp, Loader2, CheckCircle2, AlertCircle, X, Plus } from 'lucide-react';
-import { toast } from 'sonner';
+import { useEffect, useState } from "react";
+import axios from "axios";
+import { toast } from "@/components/ui/use-toast";
+import { FiFileText, FiSearch, FiCheckCircle, FiHelpCircle, FiList } from "react-icons/fi";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'; 
+const API_BASE = "https://lauratek.in:8000";
+const getToken = () => localStorage.getItem("access_token");
 
-const GuestQuestions = () => {
-  const navigate = useNavigate();
+type GuestQuiz = {
+  id: number;
+  title: string;
+  description: string;
+};
 
-  const [showForm, setShowForm] = useState(false);
-  const [title, setTitle] = useState('');
-  const [file, setFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [uploadSuccess, setUploadSuccess] = useState(false);
-  const [responseMessage, setResponseMessage] = useState<string | null>(null);
+type Question = {
+  id: number;
+  question_text: string;
+  option_a: string;
+  option_b: string;
+  option_c: string;
+  option_d: string;
+  correct_option: string;
+};
 
-  const accessToken = localStorage.getItem('access_token');
-  if (!accessToken) {
-    toast.error('Please login first');
-    navigate('/login', { replace: true });
-    return null;
-  }
+export default function GuestQuestions() {
+  const [quizzes, setQuizzes] = useState<GuestQuiz[]>([]);
+  const [selectedQuizId, setSelectedQuizId] = useState<string>("all");
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [loadingQuizzes, setLoadingQuizzes] = useState(false);
+  const [loadingQuestions, setLoadingQuestions] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = e.target.files?.[0];
-    if (!selectedFile) return;
-
-    if (!selectedFile.name.endsWith('.csv')) {
-      toast.error('Please select a .csv file');
-      return;
-    }
-
-    setFile(selectedFile);
-    setUploadSuccess(false);
-    setResponseMessage(null);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!title.trim()) {
-      toast.error('Please enter a quiz title');
-      return;
-    }
-
-    if (!file) {
-      toast.error('Please select a CSV file');
-      return;
-    }
-
-    setUploading(true);
-    setUploadSuccess(false);
-    setResponseMessage(null);
-
+  // Fetch all guest quizzes to populate selection
+  const fetchQuizzes = async () => {
     try {
-      const formData = new FormData();
-      formData.append('title', title.trim());
-      formData.append('file', file);
-
-      const response = await fetch(`${API_BASE_URL}/sub-admin/guest-quiz/upload-mcq-csv`, {
-        method: 'POST',
+      setLoadingQuizzes(true);
+      const res = await axios.get(`${API_BASE}/admin/guest-quiz/guest/`, {
         headers: {
-          Authorization: `Bearer ${accessToken}`,
+          Authorization: `Bearer ${getToken()}`,
         },
-        body: formData,
       });
-
-      const text = await response.text();
-
-      if (!response.ok) {
-        let errorMsg = 'Upload failed';
-        try {
-          const json = JSON.parse(text);
-          errorMsg = json.message || json.error || errorMsg;
-        } catch {
-          errorMsg = text || errorMsg;
+      if (Array.isArray(res.data)) {
+        setQuizzes(res.data);
+        if (res.data.length > 0) {
+          setSelectedQuizId(res.data[0].id.toString());
         }
-        throw new Error(errorMsg);
       }
-
-      let successMsg = 'CSV uploaded successfully';
-      try {
-        const json = JSON.parse(text);
-        successMsg = json.message || successMsg;
-        setResponseMessage(JSON.stringify(json, null, 2));
-      } catch {
-        setResponseMessage(text);
-      }
-
-      toast.success(successMsg);
-      setUploadSuccess(true);
-
-
-    } catch (err: any) {
-      console.error(err);
-      const msg = err.message || 'Something went wrong during upload';
-      toast.error(msg);
-      setResponseMessage(msg);
+    } catch (err) {
+      console.error("Failed to fetch guest quizzes:", err);
+      toast({
+        title: "Error",
+        description: "Failed to fetch guest quizzes.",
+        variant: "destructive",
+      });
     } finally {
-      setUploading(false);
+      setLoadingQuizzes(false);
     }
   };
 
-  const resetForm = () => {
-    setTitle('');
-    setFile(null);
-    setUploadSuccess(false);
-    setResponseMessage(null);
-    setShowForm(false);
+  // Fetch questions for selected quiz
+  const fetchQuestions = async (quizId: string) => {
+    if (!quizId || quizId === "all") {
+      setQuestions([]);
+      return;
+    }
+    try {
+      setLoadingQuestions(true);
+      const res = await axios.get(`${API_BASE}/sub-admin/guest-quiz/quiz-view/${quizId}`, {
+        headers: {
+          Authorization: `Bearer ${getToken()}`,
+        },
+      });
+      setQuestions(res.data || []);
+    } catch (err) {
+      console.error("Failed to fetch questions:", err);
+      toast({
+        title: "Error",
+        description: "Failed to fetch quiz questions.",
+        variant: "destructive",
+      });
+    } finally {
+      setLoadingQuestions(false);
+    }
   };
+
+  useEffect(() => {
+    fetchQuizzes();
+  }, []);
+
+  useEffect(() => {
+    if (selectedQuizId !== "all" && selectedQuizId !== "") {
+      fetchQuestions(selectedQuizId);
+    }
+  }, [selectedQuizId]);
+
+  const filteredQuestions = questions.filter((q) =>
+    q.question_text?.toLowerCase().includes(searchTerm.toLowerCase())
+  );
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 py-12 px-4">
-      <div className="max-w-4xl mx-auto">
-        <div className="text-center mb-10">
-          <h1 className="text-3xl font-bold text-gray-800 mb-3">Guest Quiz Management</h1>
-          <p className="text-gray-600">Upload new MCQ question sets for guest users</p>
+    <div className="w-full max-w-6xl mx-auto space-y-6">
+      {/* HEADER */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
+            <FiHelpCircle className="text-indigo-600" />
+            Guest Questions Bank
+          </h1>
+          <p className="text-sm text-gray-500">
+            View and manage questions associated with guest quizzes
+          </p>
+        </div>
+      </div>
+
+      {/* QUIZ SELECTION & SEARCH FILTERS */}
+      <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 flex flex-col md:flex-row gap-4">
+        <div className="flex-1">
+          <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
+            Select Guest Quiz
+          </label>
+          <select
+            value={selectedQuizId}
+            onChange={(e) => setSelectedQuizId(e.target.value)}
+            disabled={loadingQuizzes}
+            className="w-full border border-gray-200 bg-gray-50 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm transition"
+          >
+            {loadingQuizzes ? (
+              <option>Loading quizzes...</option>
+            ) : quizzes.length === 0 ? (
+              <option value="">No quizzes available</option>
+            ) : (
+              quizzes.map((quiz) => (
+                <option key={quiz.id} value={quiz.id.toString()}>
+                  {quiz.id} - {quiz.title}
+                </option>
+              ))
+            )}
+          </select>
         </div>
 
-        {!showForm ? (
-          <div className="flex justify-center">
-            <Button
-              onClick={() => setShowForm(true)}
-              size="lg"
-              className="h-16 px-10 text-lg gap-3 shadow-lg hover:shadow-xl transition-all"
-            >
-              <Plus className="h-6 w-6" />
-              Upload New Guest Quiz CSV
-            </Button>
+        <div className="flex-1 relative">
+          <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
+            Search Questions
+          </label>
+          <div className="relative">
+            <input
+              type="text"
+              placeholder="Search by question text..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full border border-gray-200 bg-gray-50 p-3 pl-10 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm transition"
+            />
+            <FiSearch className="absolute left-3.5 top-3.5 text-gray-400 text-base" />
+          </div>
+        </div>
+      </div>
+
+      {/* QUESTIONS LIST */}
+      <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+        <div className="flex items-center justify-between border-b pb-4 mb-6">
+          <div className="flex items-center gap-3">
+            <div className="bg-indigo-500 text-white p-2 rounded-xl">
+              <FiList size={18} />
+            </div>
+            <h2 className="font-bold text-gray-800">
+              Questions Listing ({filteredQuestions.length})
+            </h2>
+          </div>
+        </div>
+
+        {loadingQuestions ? (
+          <div className="flex flex-col items-center justify-center py-12 text-gray-400">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mb-2"></div>
+            <p className="text-sm">Loading questions...</p>
+          </div>
+        ) : filteredQuestions.length === 0 ? (
+          <div className="text-center py-12 text-gray-400">
+            <FiFileText size={48} className="mx-auto mb-3 opacity-50" />
+            <h3 className="font-semibold text-gray-700">No Questions Found</h3>
+            <p className="text-sm mt-1 max-w-xs mx-auto">
+              {selectedQuizId === "all" || selectedQuizId === ""
+                ? "Please select a guest quiz to display its questions."
+                : "No questions found matching your search or this quiz is currently empty."}
+            </p>
           </div>
         ) : (
-          <Card className="border-t-4 border-primary shadow-xl max-w-2xl mx-auto">
-            <CardHeader className="relative space-y-1 pb-6">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <FileUp className="h-8 w-8 text-primary" />
-                  <CardTitle className="text-2xl">Upload MCQ Questions (CSV)</CardTitle>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={resetForm}
-                  disabled={uploading}
-                  className="absolute top-4 right-4"
-                >
-                  <X className="h-5 w-5" />
-                </Button>
-              </div>
-              <CardDescription>
-                Upload a properly formatted CSV file containing guest quiz multiple-choice questions.
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent>
-              <form onSubmit={handleSubmit} className="space-y-6">
-                {/* Title */}
-                <div className="space-y-2">
-                  <Label htmlFor="title">Quiz Title <span className="text-red-500">*</span></Label>
-                  <Input
-                    id="title"
-                    placeholder="e.g. General Knowledge Quiz - February 2026"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    disabled={uploading}
-                    required
-                  />
+          <div className="space-y-6">
+            {filteredQuestions.map((question, idx) => (
+              <div
+                key={question.id}
+                className="p-5 rounded-2xl border border-gray-100 bg-gray-50 hover:border-indigo-100 hover:bg-indigo-50/10 transition space-y-4"
+              >
+                <div className="flex items-start gap-3">
+                  <span className="bg-indigo-100 text-indigo-700 font-semibold text-xs px-2.5 py-1 rounded-lg">
+                    Q{idx + 1}
+                  </span>
+                  <h3 className="font-semibold text-gray-800 text-base leading-relaxed">
+                    {question.question_text}
+                  </h3>
                 </div>
 
-                {/* File Upload */}
-                <div className="space-y-2">
-                  <Label htmlFor="file">MCQ CSV File <span className="text-red-500">*</span></Label>
-                  <div className="border-2 border-dashed border-muted-foreground/50 rounded-lg p-10 text-center hover:border-primary/50 transition-colors">
-                    <input
-                      id="file"
-                      type="file"
-                      accept=".csv"
-                      onChange={handleFileChange}
-                      disabled={uploading}
-                      className="hidden"
-                    />
-                    <label htmlFor="file" className="cursor-pointer">
-                      <Upload className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                      <p className="text-xl font-medium mb-1">
-                        {file ? file.name : 'Click to browse or drag & drop your CSV file'}
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        {file
-                          ? `${(file.size / 1024).toFixed(1)} KB • ${file.type}`
-                          : 'Supported format: .csv • Recommended max size: 2MB'}
-                      </p>
-                    </label>
-                  </div>
-                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pl-8">
+                  {["A", "B", "C", "D"].map((letter) => {
+                    const optionKey = `option_${letter.toLowerCase()}` as keyof Question;
+                    const optionText = question[optionKey] as string;
+                    const isCorrect =
+                      question.correct_option?.toLowerCase() === letter.toLowerCase();
 
-                {/* Status / Message */}
-                {responseMessage && (
-                  <div
-                    className={`p-5 rounded-lg border ${
-                      uploadSuccess
-                        ? 'bg-green-50 border-green-200'
-                        : 'bg-red-50 border-red-200'
-                    }`}
-                  >
-                    <div className="flex items-start gap-4">
-                      {uploadSuccess ? (
-                        <CheckCircle2 className="h-6 w-6 text-green-600 mt-1 flex-shrink-0" />
-                      ) : (
-                        <AlertCircle className="h-6 w-6 text-red-600 mt-1 flex-shrink-0" />
-                      )}
-                      <div className="flex-1">
-                        <p
-                          className={`font-semibold text-base ${
-                            uploadSuccess ? 'text-green-800' : 'text-red-800'
+                    if (!optionText) return null;
+
+                    return (
+                      <div
+                        key={letter}
+                        className={`flex items-center justify-between p-3.5 rounded-xl border transition ${isCorrect
+                            ? "bg-green-50 border-green-200 text-green-950 font-medium"
+                            : "bg-white border-gray-100 text-gray-700 hover:bg-gray-100/50"
                           }`}
-                        >
-                          {uploadSuccess ? 'Upload Successful' : 'Upload Failed'}
-                        </p>
-                        <pre className="mt-3 text-sm whitespace-pre-wrap font-mono bg-black/5 p-4 rounded border border-black/10 overflow-auto max-h-60">
-                          {responseMessage}
-                        </pre>
+                      >
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`w-7 h-7 flex items-center justify-center rounded-full font-bold text-xs ${isCorrect
+                                ? "bg-green-500 text-white"
+                                : "bg-gray-100 text-gray-500"
+                              }`}
+                          >
+                            {letter}
+                          </span>
+                          <span className="text-sm">{optionText}</span>
+                        </div>
+                        {isCorrect && (
+                          <span className="flex items-center gap-1 text-[11px] font-semibold text-green-600 bg-green-100/50 px-2 py-0.5 rounded-full">
+                            <FiCheckCircle size={12} />
+                            Correct
+                          </span>
+                        )}
                       </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Action Buttons */}
-                <div className="flex gap-4 pt-4">
-                  <Button
-                    type="submit"
-                    className="flex-1 h-12 text-base"
-                    disabled={uploading || !file || !title.trim()}
-                  >
-                    {uploading ? (
-                      <>
-                        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                        Uploading...
-                      </>
-                    ) : (
-                      'Upload CSV File'
-                    )}
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-12 px-8"
-                    onClick={resetForm}
-                    disabled={uploading}
-                  >
-                    Cancel
-                  </Button>
+                    );
+                  })}
                 </div>
-              </form>
-            </CardContent>
-          </Card>
+              </div>
+            ))}
+          </div>
         )}
-
-        <p className="text-center text-sm text-muted-foreground mt-10">
-          Ensure your CSV file matches the expected format defined by the backend system.
-        </p>
       </div>
     </div>
   );
-};
-
-export default GuestQuestions;
-
+}

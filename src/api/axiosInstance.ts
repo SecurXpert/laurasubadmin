@@ -2,7 +2,7 @@
 import axios from 'axios';
 
 const axiosInstance = axios.create({
-  baseURL: 'http://192.168.0.143:10000', 
+  baseURL: 'https://lauratek.in:8000',
   headers: {
     'Content-Type': 'application/json',
   },
@@ -11,7 +11,7 @@ const axiosInstance = axios.create({
 // Automatically add token to every request
 axiosInstance.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('token');
+    const token = localStorage.getItem('access_token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -25,9 +25,9 @@ axiosInstance.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('token');
-      // Redirect to login page (change '/login' to your actual login route)
-      window.location.href = '/login';
+      localStorage.removeItem('access_token');
+      // Redirect to login page (which is '/' in our application)
+      window.location.href = '/';
     }
     return Promise.reject(error);
   }
